@@ -1,0 +1,22 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Light Cycle Hub",
+        "description": "Lights that follow a curve through the day. There is nothing to fill in here: add the Light cycles card to a dashboard and make your cycles there."
+      }
+    }
+  },
+  "services": {
+    "resume": {
+      "name": "Resume light cycles",
+      "description": "Gives lights that were changed by hand back to their cycle now.",
+      "fields": {
+        "entity_id": {
+          "name": "Lights",
+          "description": "Which lights. Leave empty for all."
+        }
+      }
+    }
+  }
+}

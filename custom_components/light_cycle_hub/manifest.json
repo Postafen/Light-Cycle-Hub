@@ -1,0 +1,21 @@
+{
+  "domain": "light_cycle_hub",
+  "name": "Light Cycle Hub",
+  "codeowners": [
+    "@Postafen"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http",
+    "light",
+    "websocket_api"
+  ],
+  "documentation": "https://github.com/Postafen/Light-Cycle-Hub",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/Postafen/Light-Cycle-Hub/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

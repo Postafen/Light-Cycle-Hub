@@ -1,0 +1,7 @@
+resume:
+  fields:
+    entity_id:
+      selector:
+        entity:
+          multiple: true
+          domain: light

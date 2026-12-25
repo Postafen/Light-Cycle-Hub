@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<defs><clipPath id="h"><path d="M236 32Q256 16 276 32L454 180Q472 195 472 220V450Q472 484 438 484H74Q40 484 40 450V220Q40 195 58 180Z"/></clipPath><clipPath id="glass"><path d="M193.9 385.8C193.9 349.0 141.0 316.8 141.0 234.0A115 115 0 0 1 371.0 234.0C371.0 316.8 318.1 349.0 318.1 385.8Z"/></clipPath></defs>
+<path d="M236 32Q256 16 276 32L454 180Q472 195 472 220V450Q472 484 438 484H74Q40 484 40 450V220Q40 195 58 180Z" fill="#FFC425"/>
+<g fill="#A85200" stroke="#A85200" stroke-width="24" stroke-linejoin="round"><path d="M193.9 385.8C193.9 349.0 141.0 316.8 141.0 234.0A115 115 0 0 1 371.0 234.0C371.0 316.8 318.1 349.0 318.1 385.8Z"/><rect x="193.9" y="395.4" width="124.2" height="39.1" rx="14.9"/></g>
+<path d="M193.9 385.8C193.9 349.0 141.0 316.8 141.0 234.0A115 115 0 0 1 371.0 234.0C371.0 316.8 318.1 349.0 318.1 385.8Z" fill="#FFFFFF"/>
+<rect x="193.9" y="395.4" width="124.2" height="39.1" rx="14.9" fill="#FFFFFF"/>
+<path clip-path="url(#glass)" d="M192 280L240.900 400M322 252L271.900 400" fill="none" stroke="#F2C58A" stroke-width="8" stroke-linecap="butt"/>
+<path d="M192 280C218 280 216 200 251 200S296 252 322 252" fill="none" stroke="#F59300" stroke-width="16" stroke-linecap="round"/>
+<circle cx="192" cy="280" r="18" fill="#A85200"/>
+<circle cx="251" cy="200" r="18" fill="#A85200"/>
+<circle cx="322" cy="252" r="18" fill="#A85200"/>
+</svg>

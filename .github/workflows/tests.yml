@@ -1,0 +1,40 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.13", "3.14"] # the newest Home Assistant needs 3.14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install pytest-homeassistant-custom-component
+      # Home Assistant's own versions of the parts the tests load, HomeKit Bridge among them
+      - run: >
+          pip install -c "$(python -c 'import homeassistant, os; print(os.path.dirname(homeassistant.__file__))')/package_constraints.txt"
+          habluetooth HAP-python fnv-hash-fast homekit-audio-proxy PyQRCode base36 PyTurboJPEG ha-ffmpeg
+      - run: pytest -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Built card is up to date
+        run: git diff --exit-code -- ../custom_components/light_cycle_hub/frontend/

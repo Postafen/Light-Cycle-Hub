@@ -1,0 +1,1 @@
+var t=Promise.race([customElements.whenDefined("home-assistant"),new Promise(e=>setTimeout(e,1e4))]);t.then(()=>import(new URL(`./light-cycles-card.js${new URL(import.meta.url).search}`,import.meta.url).href));
