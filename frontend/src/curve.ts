@@ -93,21 +93,18 @@ export function path(s: Sample[], key: "v" | "k", y: (value: number) => number, 
 
 export const kelvinY = (k: number) => 100 - (clamp(k, K_MIN, K_MAX) - K_MIN) / ((K_MAX - K_MIN) / 100);
 
-// sky colours by the sun's height in degrees: night, dusk, the horizon, day, high sun
-const SKY: Record<"dark" | "light", number[][]> = {
-  dark: [[-14, 14, 18, 32], [-6, 34, 38, 78], [-1, 112, 66, 58], [4, 92, 92, 100], [12, 40, 98, 132], [60, 62, 138, 178]],
-  light: [[-14, 190, 200, 224], [-6, 208, 206, 232], [-1, 250, 212, 184], [4, 250, 232, 208], [12, 214, 236, 250], [60, 176, 222, 250]],
+// two calm shades: the sun well down, and the sun up
+const SKY = {
+  dark: { night: [36, 36, 38], day: [44, 62, 76] },
+  light: { night: [238, 239, 242], day: [213, 233, 246] },
 };
 
+/** Fades from one shade to the other while the sun is between 8 degrees below and above the horizon. */
 export function sky(sun: Sun, dark: boolean): string {
-  const stops = SKY[dark ? "dark" : "light"];
+  const { night, day } = SKY[dark ? "dark" : "light"];
   const color = (height: number) => {
-    const h = clamp(height, -14, 60);
-    let i = 1;
-    while (h > stops[i][0]) i++;
-    const [a, b] = [stops[i - 1], stops[i]];
-    const f = (h - a[0]) / (b[0] - a[0]);
-    return `rgb(${[1, 2, 3].map((c) => Math.round(a[c] + (b[c] - a[c]) * f)).join(",")})`;
+    const f = clamp((height + 8) / 16, 0, 1);
+    return `rgb(${night.map((c, i) => Math.round(c + (day[i] - c) * f)).join(",")})`;
   };
   const n = sun.height.length - 1;
   return `linear-gradient(90deg, ${sun.height.map((h, i) => `${color(h)} ${((i / n) * 100).toFixed(2)}%`).join(", ")})`;

@@ -210,6 +210,7 @@ export class LightCyclesCard extends LitElement {
     const x = `${(d.minute / DAY) * 100}%`;
     const y = (v: number) => 100 - (v / c.top) * 100;
     const others = d.cycles.filter((o) => o.id !== c.id);
+    const warmth = d.cycles.some((o) => o.use_color);
     return html`<div class="view ${d.auto ? "" : "dim"}">
       ${d.cycles.length > 1
         ? html`<div class="chips">
@@ -247,16 +248,20 @@ export class LightCyclesCard extends LitElement {
           <div class="now-line" style="left:${x}"><span>Now ${hhmm(d.minute)}</span></div>
           ${c.now ? html`<div class="now-dot" style="left:${x};top:${y(c.now.v)}%;background:${color}"></div>` : nothing}
         </div>
-        ${c.use_color ? nothing : this._hours()}
+        ${warmth ? nothing : this._hours()}
       </div>
-      ${c.use_color
+      ${warmth
         ? html`<div>
             <div class="graph-head">Colour temperature</div>
             <div class="plot k with-now" role="img" aria-label="Colour temperature of ${c.name} through the day">
               <div class="bg" style="background:${kelvinSky(this._dark)}"></div>
-              ${this._ticksK()} ${this._line(path(c.curve, "k", kelvinY, c.fade), color, 3)}
+              ${this._ticksK()}
+              ${others
+                .filter((o) => o.use_color)
+                .map((o) => this._line(path(o.curve, "k", kelvinY, o.fade), this._color(o.id), 1.5, o.enabled ? 0.5 : 0.15))}
+              ${c.use_color ? this._line(path(c.curve, "k", kelvinY, c.fade), color, 3) : nothing}
               <div class="now-line" style="left:${x}"></div>
-              ${c.now ? html`<div class="now-dot" style="left:${x};top:${kelvinY(c.now.k)}%;background:${color}"></div>` : nothing}
+              ${c.use_color && c.now ? html`<div class="now-dot" style="left:${x};top:${kelvinY(c.now.k)}%;background:${color}"></div>` : nothing}
             </div>
             ${this._hours()}
           </div>`
