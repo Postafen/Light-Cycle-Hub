@@ -13,6 +13,7 @@ const COLORS = {
 };
 const HOLDS = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360, 480, 720];
 const HOURS = [0, 6, 12, 18, 24];
+const LOCK_KEY = "light-cycle-hub-lock-times"; // remembered in this browser
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 
 /** Something is picked; leaving lights out (exclude) picks nothing by itself. */
@@ -41,6 +42,7 @@ export class LightCyclesCard extends LitElement {
     _saveErr: { state: true },
     _confirm: { state: true },
     _formReady: { state: true },
+    _lock: { state: true },
   };
 
   hass?: Hass;
@@ -57,6 +59,7 @@ export class LightCyclesCard extends LitElement {
   private _saveErr = "";
   private _confirm = false;
   private _formReady = false;
+  private _lock = readLock(); // dragging leaves the times alone
   private _timer?: number;
   private _inFlight = false;
   private _again = false;
@@ -534,6 +537,15 @@ export class LightCyclesCard extends LitElement {
     });
   }
 
+  private _setLock(on: boolean) {
+    this._lock = on;
+    try {
+      localStorage.setItem(LOCK_KEY, on ? "1" : "");
+    } catch {
+      // not remembered, but it works
+    }
+  }
+
   private _down(e: PointerEvent, i: number, key: "v" | "k") {
     const target = e.currentTarget as HTMLElement;
     this._drag = { i, key, plot: target.closest<HTMLElement>(".plot")! };
@@ -547,13 +559,15 @@ export class LightCyclesCard extends LitElement {
     const r = d.plot.getBoundingClientRect();
     const share = clamp(1 - (e.clientY - r.top) / r.height, 0, 1);
     const extra = d.key === "v" ? { v: this._round(share * this._top) } : { k: Math.round((K_MIN + share * (K_MAX - K_MIN)) / 50) * 50 };
-    this._moveTo(d.i, ((e.clientX - r.left) / r.width) * DAY, extra);
+    if (this._lock) this._points((list) => void Object.assign(list[d.i], extra));
+    else this._moveTo(d.i, ((e.clientX - r.left) / r.width) * DAY, extra);
   }
 
   private _key(e: KeyboardEvent, i: number, key: "v" | "k") {
     const dt = { ArrowLeft: -5, ArrowRight: 5 }[e.key];
     const dy = ({ ArrowUp: 1, ArrowDown: -1 } as const)[e.key as "ArrowUp"];
     if (e.key === "Delete") this._remove(i);
+    else if (dt && this._lock) return;
     else if (dt) this._moveTo(i, resolve(this._g.points, this._data!.sun)[i] + dt);
     else if (dy) key === "v" ? this._stepV(i, dy) : this._stepK(i, dy);
     else return;
@@ -866,17 +880,23 @@ export class LightCyclesCard extends LitElement {
         ><span></span></button>`;
       });
     return html`<section>
+      ${this._switchRow(
+        "Lock times",
+        this._lock ? "Dragging a point only moves it up and down." : "Turn on to drag points up and down without moving them in time.",
+        this._lock,
+        (v) => this._setLock(v),
+      )}
       <div class="line"><h2 class="grow">Brightness</h2>
         ${d.sun.rise != null && d.sun.set != null ? html`<span class="row-sub">Sun up ${hhmm(d.sun.rise)}, down ${hhmm(d.sun.set)}</span>` : nothing}
       </div>
-      <div class="plot v">
+      <div class="plot v ${this._lock ? "locked" : ""}">
         <div class="bg" style="background:${sky(d.sun, this._dark)}"></div>
         ${this._ticksV(top, c.unit)} ${this._line(path(s, "v", y, c.fade), color, 3)}
-        <button class="add-here" tabindex="-1" aria-hidden="true"
+        ${this._lock ? nothing : html`<button class="add-here" tabindex="-1" aria-hidden="true"
           @click=${(e: MouseEvent) => {
             const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
             this._insert(((e.clientX - r.left) / r.width) * DAY, (1 - (e.clientY - r.top) / r.height) * top);
-          }}></button>
+          }}></button>`}
         ${handles("v")}
       </div>
       ${c.use_color ? nothing : this._hours()}
@@ -885,7 +905,7 @@ export class LightCyclesCard extends LitElement {
           @change=${(e: Event) => { const v = (e.target as HTMLInputElement).checked; this._set((x) => (x.use_color = v)); }}></ha-switch>
       </label>
       ${c.use_color
-        ? html`<div class="plot k">
+        ? html`<div class="plot k ${this._lock ? "locked" : ""}">
               <div class="bg" style="background:${kelvinSky(this._dark)}"></div>
               ${this._ticksK()} ${this._line(path(s, "k", kelvinY, c.fade), color, 3)} ${handles("k")}
             </div>
@@ -909,10 +929,21 @@ export class LightCyclesCard extends LitElement {
         <button class="outline" @click=${() => { this._points(() => this._ready(d.recommended)); this._sel = 0; }}>Use recommended curve</button>
         <button class="outline" @click=${() => { this._points(() => this._ready(d.outdoor)); this._sel = 0; }}>Use outdoor curve</button>
       </div>
-      <p class="hint">You can also tap the brightness graph to add a point. Drag a point to move it. Points that follow the sun are diamonds.</p>
+      <p class="hint">
+        ${this._lock ? "Drag a point up or down. To change its time, use − and + under the graphs." : "You can also tap the brightness graph to add a point. Drag a point to move it."}
+        Points that follow the sun are diamonds.
+      </p>
       <div class="row-title">Between points</div>
       ${this._seg([["fade", "Fade gradually"], ["hold", "Hold until next point"]], c.fade ? "fade" : "hold", (v) => this._set((x) => (x.fade = v === "fade")))}
     </section>`;
+  }
+}
+
+function readLock(): boolean {
+  try {
+    return localStorage.getItem(LOCK_KEY) === "1";
+  } catch {
+    return false;
   }
 }
 

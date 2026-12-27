@@ -61,6 +61,7 @@ export const styles = css`
   .add-here { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; padding: 0; background: transparent; cursor: copy; }
   .point { position: absolute; width: 36px; height: 36px; margin: -18px 0 0 -18px; border: 0; padding: 0; background: transparent; display: flex; align-items: center; justify-content: center; cursor: grab; touch-action: none; z-index: 2; }
   .point:active { cursor: grabbing; }
+  .locked .point, .locked .point:active { cursor: ns-resize; }
   .point span { width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 3px solid var(--c); background: var(--lch-card); }
   .point.sun span { border-radius: 4px; transform: rotate(45deg); }
   .point.on { z-index: 3; }
