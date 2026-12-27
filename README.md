@@ -37,7 +37,7 @@ Cycles are stored by the integration, so they run when no dashboard is open, and
 
 ## The curves
 
-Tap a cycle to edit it. Tap the brightness graph or **Add point** to add a point, and drag points to move them. With **Lock times** on, dragging only moves points up and down, so their times can't slip. A point is at a clock time, or before or after sunrise or sunset.
+Tap a cycle to edit it. Tap the brightness graph or **Add point** to add a point, and drag points to move them. With **Lock times** on, dragging only moves points up and down, so their times can't slip. Nothing changes for your lights until you press **Save**; until then, a dotted line shows the curve as it was, and **Undo changes** puts a point back. A point is at a clock time, or before or after sunrise or sunset.
 
 Points keep their order. If the sun would carry a point past a neighbour with a clock time, it stops there. With "on at sunset, off at 22:00", a sunset at 22:10 leaves the light off that evening.
 

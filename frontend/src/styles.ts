@@ -77,15 +77,15 @@ export const styles = css`
   .small { min-height: 40px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--lch-outline); background: transparent; font-size: 12px; white-space: nowrap; }
   .empty { border: 1px dashed var(--lch-outline); border-radius: 12px; background: transparent; min-height: 64px; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--secondary-text-color); }
 
-  dialog { border: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; width: min(600px, calc(100vw - 32px)); max-height: calc(100vh - 64px); border-radius: var(--ha-dialog-border-radius, 24px); background: var(--ha-dialog-surface-background, var(--card-background-color, #fff)); color: var(--primary-text-color); box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35); --lch-card: var(--ha-dialog-surface-background, var(--card-background-color, #fff)); }
-  dialog[open] { animation: dialog-in 0.25s cubic-bezier(0.2, 0, 0, 1); }
+  dialog { border: 0; padding: 0; overflow: hidden; width: min(600px, calc(100vw - 32px)); max-height: calc(100vh - 64px); border-radius: var(--ha-dialog-border-radius, 24px); background: var(--ha-dialog-surface-background, var(--card-background-color, #fff)); color: var(--primary-text-color); box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35); --lch-card: var(--ha-dialog-surface-background, var(--card-background-color, #fff)); }
+  dialog[open] { display: flex; flex-direction: column; animation: dialog-in 0.25s cubic-bezier(0.2, 0, 0, 1); }
   dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
   @keyframes dialog-in { from { opacity: 0; transform: translateY(24px) scale(0.96); } }
-  .body { padding: 12px 20px 24px; display: flex; flex-direction: column; gap: 22px; }
+  .body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 20px 24px; display: flex; flex-direction: column; gap: 22px; }
   .dlg-header { display: flex; align-items: center; gap: 8px; margin-left: -8px; }
   .dlg-title { font-size: 20px; font-weight: 500; }
   .dlg-sub { font-size: 12px; color: var(--secondary-text-color); margin-top: 2px; }
-  .dlg-sub.error, .err { color: var(--error-color, #db4437); }
+  .err { color: var(--error-color, #db4437); }
   .err { font-size: 13px; }
   .close { width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; display: flex; align-items: center; justify-content: center; }
   .close:hover { background: var(--lch-fill); }
@@ -131,12 +131,20 @@ export const styles = css`
   .radio small { display: block; font-size: 12px; color: var(--secondary-text-color); line-height: 1.4; margin-top: 2px; }
   .ring { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--secondary-text-color); box-sizing: border-box; flex: none; margin-top: 1px; }
   .radio.on .ring { border: 5px solid var(--primary-color); }
-  .actions { display: flex; gap: 8px; align-items: center; }
+  .body > * { flex-shrink: 0; }
+  .actions { flex: none; padding: 10px 20px; border-top: 1px solid var(--lch-grid); display: flex; flex-direction: column; gap: 8px; }
+  .actions .line { gap: 8px; min-height: 44px; }
+  .actions .outline, .actions .primary { white-space: nowrap; }
+  .discard { color: var(--error-color, #db4437); border-color: currentColor; }
+  .undo { display: inline-flex; align-items: center; gap: 6px; color: var(--primary-text-color); --mdc-icon-size: 16px; }
+  .ghost { color: var(--primary-text-color); opacity: 0.65; }
+  .plot .ghost path { stroke-dasharray: 1 6; stroke-linecap: round; }
   .danger { border: 0; background: transparent; color: var(--error-color, #db4437); min-height: 44px; padding: 0 8px; font-size: 14px; }
   .primary { border: 0; border-radius: 10px; min-height: 44px; background: var(--primary-color); color: var(--lch-on-primary); font-weight: 700; padding: 0 24px; font-size: 14px; }
   @media (max-width: 600px) {
     dialog { width: 100vw; max-width: 100vw; height: 100%; max-height: 100%; margin: 0; border-radius: 0; }
-    .body { padding: max(12px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)); }
+    .body { padding: max(12px, env(safe-area-inset-top)) 16px 24px; }
+    .actions { padding: 10px 16px max(10px, env(safe-area-inset-bottom)); }
     .now { gap: 14px; }
     .now .big { font-size: 20px; }
   }

@@ -22,11 +22,15 @@ export interface Point {
   minutes: number;
   v: number;
   k: number;
+  // only while editing, never saved
+  from?: number; // its place in the saved group
+  alt?: { unit: string; v: number; now: number }; // its value before the unit was switched
 }
 
 export interface Group {
   days: number[]; // 0 = Monday
   points: Point[];
+  from?: number; // only while editing: the saved group it comes from
 }
 
 export interface Cycle {

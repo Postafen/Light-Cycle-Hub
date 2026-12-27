@@ -41,6 +41,7 @@ export class LightCyclesCard extends LitElement {
     _save: { state: true },
     _saveErr: { state: true },
     _confirm: { state: true },
+    _saved: { state: true },
     _formReady: { state: true },
     _lock: { state: true },
   };
@@ -56,13 +57,13 @@ export class LightCyclesCard extends LitElement {
   private _sel = 0;
   private _bulbs?: Bulb[];
   private _save: "" | "saving" | "saved" | "error" = "";
+  private _saved?: Cycle; // as the hub has it, to compare with and go back to
+  private _fresh = ""; // a new cycle before anything was filled in
+  private _savedTop = 100; // the top of its brightness axis
   private _saveErr = "";
-  private _confirm = false;
+  private _confirm: "" | "delete" | "discard" = "";
   private _formReady = false;
   private _lock = readLock(); // dragging leaves the times alone
-  private _timer?: number;
-  private _inFlight = false;
-  private _again = false;
   private _unsub?: Promise<() => void>;
   private _drag?: { i: number; key: "v" | "k"; plot: HTMLElement };
 
@@ -89,7 +90,6 @@ export class LightCyclesCard extends LitElement {
 
   disconnectedCallback() {
     super.disconnectedCallback();
-    this._flush();
     this._unsub?.then((u) => u()).catch(() => undefined);
     this._unsub = undefined;
   }
@@ -342,12 +342,16 @@ export class LightCyclesCard extends LitElement {
     const source = c ?? this._data!.new_cycle;
     // only what the hub stores, not where the cycle is now
     const keys = Object.keys(this._data!.new_cycle) as (keyof Cycle)[];
-    this._draft = clone(Object.fromEntries(keys.map((k) => [k, source[k]]))) as unknown as Cycle;
+    const cycle = Object.fromEntries(keys.map((k) => [k, source[k]])) as unknown as Cycle;
+    this._saved = c ? clone(cycle) : undefined;
+    this._savedTop = c?.top ?? 100;
+    this._draft = editable(cycle);
+    this._fresh = c ? "" : same(cycle);
     this._group = c ? Math.max(0, this._draft.groups.findIndex((g) => g.days.join() === c.days.join())) : 0;
     this._sel = 0;
     this._save = "";
     this._saveErr = "";
-    this._confirm = false;
+    this._confirm = "";
     this._open = true;
     this._bulbs = undefined;
     if (c) this._active = c.id;
@@ -363,26 +367,18 @@ export class LightCyclesCard extends LitElement {
     if (list) this._bulbs = list;
   }
 
-  /** Change the draft; a cycle that exists is saved as you go. */
+  /** Change the draft. The hub gets it when Save is pressed. */
   private _set(change: (draft: Cycle) => void) {
     const next = clone(this._draft!);
     change(next);
     this._draft = next;
-    if (next.id) {
-      window.clearTimeout(this._timer);
-      this._save = "saving";
-      this._timer = window.setTimeout(() => {
-        this._timer = undefined;
-        void this._store();
-      }, 700);
-    }
+    this._save = "";
+    this._confirm = "";
   }
 
-  private _flush() {
-    if (this._timer === undefined) return;
-    window.clearTimeout(this._timer);
-    this._timer = undefined;
-    void this._store();
+  private get _dirty(): boolean {
+    if (!this._draft) return false;
+    return same(this._draft) !== (this._saved ? same(this._saved) : this._fresh);
   }
 
   private _problem(): string {
@@ -392,61 +388,98 @@ export class LightCyclesCard extends LitElement {
     return "";
   }
 
-  private async _store(): Promise<boolean> {
+  private async _store() {
     const problem = this._problem();
     if (problem) {
       this._save = "error";
       this._saveErr = problem;
-      return false;
+      return;
     }
-    if (this._inFlight) {
-      // one at a time, so an older version never lands on top of a newer one
-      this._again = true;
-      return true;
-    }
-    this._inFlight = true;
     this._save = "saving";
+    this._confirm = "";
+    const top = this._top;
+    const cycle = plain(this._draft!);
+    // the switch on the card may have been used since this was opened
+    cycle.enabled = this._data!.cycles.find((c) => c.id === cycle.id)?.enabled ?? cycle.enabled;
     try {
-      const saved = await this.hass!.callWS<Cycle>({ type: "light_cycle_hub/save", cycle: this._draft });
-      if (this._draft && !this._draft.id) {
-        this._draft = { ...this._draft, id: saved.id };
-        this._active = saved.id;
-      }
+      const saved = await this.hass!.callWS<Cycle>({ type: "light_cycle_hub/save", cycle });
+      const days = this._g.days.join();
+      this._saved = clone(saved);
+      this._savedTop = top;
+      this._draft = editable(saved);
+      this._group = Math.max(0, saved.groups.findIndex((g) => g.days.join() === days));
+      this._active = saved.id;
       this._save = "saved";
       this._saveErr = "";
-      return true;
     } catch (err) {
       this._save = "error";
       this._saveErr = (err as Error).message ?? String(err);
-      return false;
-    } finally {
-      this._inFlight = false;
-      if (this._again) {
-        this._again = false;
-        void this._store();
-      }
     }
   }
 
+  /** Close, but ask once when there are changes that aren't saved. */
   private _close() {
-    this._flush();
+    if (this._dirty && this._confirm !== "discard") {
+      this._confirm = "discard";
+      return;
+    }
+    this._shut();
+  }
+
+  private _shut() {
     this.renderRoot.querySelector<HTMLDialogElement>("dialog")?.close();
     this._open = false;
   }
 
-  private async _add() {
-    if (await this._store()) this._close();
-  }
-
   private async _delete() {
-    if (!this._confirm) {
-      this._confirm = true;
+    if (this._confirm !== "delete") {
+      this._confirm = "delete";
       return;
     }
-    window.clearTimeout(this._timer);
-    this._timer = undefined;
     await this._ws("delete", { cycle_id: this._draft!.id });
-    this._close();
+    this._shut();
+  }
+
+  // ---- back to what was saved
+
+  /** The saved group that this one comes from. */
+  private get _savedGroup(): Group | undefined {
+    const from = this._g.from;
+    return from === undefined ? undefined : this._saved?.groups[from];
+  }
+
+  /** A saved brightness in the unit that is chosen now. */
+  private _fromSaved(v: number): number {
+    if (this._saved!.unit === this._draft!.unit) return v;
+    return this._round((v / this._savedTop) * this._top);
+  }
+
+  /** A point as it was saved, or undefined if it is new or hasn't changed. */
+  private _original(p: Point): Point | undefined {
+    const old = p.from === undefined ? undefined : this._savedGroup?.points[p.from];
+    if (!old) return undefined;
+    const place = old.at === p.at && old.minutes === p.minutes && old.k === p.k;
+    const switched = p.alt?.unit === this._saved!.unit && p.alt.now === p.v && p.alt.v === old.v;
+    if (place && (this._fromSaved(old.v) === p.v || switched)) return undefined;
+    return { ...old, v: this._fromSaved(old.v), from: p.from };
+  }
+
+  private _undoPoint(i: number) {
+    const old = this._original(this._g.points[i]);
+    if (!old) return;
+    const sun = this._data!.sun;
+    const rest = this._g.points.filter((_, j) => j !== i);
+    // its neighbours may have moved past its old time, so find its place again
+    const [t] = resolve([old], sun);
+    const at = resolve(rest, sun).filter((x) => x < t).length;
+    const list = [...rest.slice(0, at), old, ...rest.slice(at)];
+    if (old.at === "time") {
+      const [lo, hi] = fixedBounds(list, at);
+      if (lo > hi) return;
+      list[at] = { ...old, minutes: clamp(old.minutes, lo, hi) };
+    }
+    this._points(() => list);
+    this._sel = at;
   }
 
   // ---- points
@@ -548,7 +581,15 @@ export class LightCyclesCard extends LitElement {
 
   private _down(e: PointerEvent, i: number, key: "v" | "k") {
     const target = e.currentTarget as HTMLElement;
-    this._drag = { i, key, plot: target.closest<HTMLElement>(".plot")! };
+    const plot = target.closest<HTMLElement>(".plot")!;
+    // points close together overlap: take the one nearest to the finger, not the one on top
+    let nearest = Infinity;
+    plot.querySelectorAll(".point").forEach((el, j) => {
+      const r = el.getBoundingClientRect();
+      const away = Math.hypot(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2);
+      if (away < nearest - 0.5) [nearest, i] = [away, j];
+    });
+    this._drag = { i, key, plot };
     target.setPointerCapture(e.pointerId);
     this._sel = i;
   }
@@ -622,7 +663,17 @@ export class LightCyclesCard extends LitElement {
     // the axis of the new unit, without the old numbers counting as points on it
     const highest = Math.max(0, ...(this._bulbs ?? []).map((b) => b.max_lm)) || 800;
     const to = unit === "lumen" ? Math.max(100, Math.floor(highest / 100) * 100) : 100;
-    this._set((c) => c.groups.forEach((g) => g.points.forEach((p) => (p.v = this._round((p.v / from) * to)))));
+    const before = unit === "lumen" ? "percent" : "lumen";
+    this._set((c) =>
+      c.groups.forEach((g) =>
+        g.points.forEach((p) => {
+          const old = p.v;
+          // there and back again gives the number it had, not one rounded twice
+          p.v = p.alt?.unit === unit && p.alt.now === p.v ? p.alt.v : this._round((p.v / from) * to);
+          p.alt = { unit: before, v: old, now: p.v };
+        }),
+      ),
+    );
   }
 
   /** Why a sun point isn't at the sun event today: a neighbour is in the way. */
@@ -646,7 +697,7 @@ export class LightCyclesCard extends LitElement {
       const weekend = [5, 6].every((d) => from.days.includes(d)) && from.days.length > 2;
       const days = weekend ? [5, 6] : from.days.length > 1 ? from.days.slice(-1) : [];
       from.days = from.days.filter((d) => !days.includes(d));
-      c.groups.push({ days, points: clone(from.points) });
+      c.groups.push({ days, points: clone(from.points), from: from.from });
     });
     this._group = this._draft!.groups.length - 1;
   }
@@ -691,10 +742,30 @@ export class LightCyclesCard extends LitElement {
   }
 
   private _saveText(): string {
+    if (this._save === "saving") return "Saving…";
+    if (this._dirty) return this._saved ? "Changed, not saved yet" : "Not saved yet";
+    return this._save === "saved" ? "Saved" : this._saved ? "No changes" : "Fill in a name and pick lights";
+  }
+
+  private _renderActions() {
     const c = this._draft!;
-    if (this._save === "error") return `Not saved: ${this._saveErr}`;
-    if (!c.id) return "Not added until you tap Add cycle";
-    return { "": "Changes are saved as you go", saving: "Saving…", saved: "Saved" }[this._save];
+    const dirty = this._dirty;
+    const saving = this._save === "saving";
+    return html`<div class="actions">
+      ${this._save === "error" ? html`<div class="err" role="alert">Not saved: ${this._saveErr}</div>` : nothing}
+      <div class="line">
+        ${c.id
+          ? html`<button class="danger" ?disabled=${saving} @click=${() => this._delete()}>${this._confirm === "delete" ? "Tap again to delete" : "Delete"}</button>`
+          : nothing}
+        <span class="grow"></span>
+        <button class="outline ${this._confirm === "discard" ? "discard" : ""}" ?disabled=${saving} @click=${() => this._close()}>
+          ${this._confirm === "discard" ? "Discard changes?" : "Close"}
+        </button>
+        ${dirty || saving
+          ? html`<button class="primary" ?disabled=${saving} @click=${() => this._store()}>${saving ? "Saving…" : "Save"}</button>`
+          : nothing}
+      </div>
+    </div>`;
   }
 
   private _renderDialog(d: Snapshot): TemplateResult {
@@ -709,12 +780,12 @@ export class LightCyclesCard extends LitElement {
         this._close();
       }}
     >
-      <div class="body">
+      <div class="body" ?inert=${this._save === "saving"}>
         <div class="dlg-header">
           <button class="close" aria-label="Close" @click=${() => this._close()}><ha-icon icon="mdi:close"></ha-icon></button>
           <div class="grow">
             <div class="dlg-title">${c.id ? "Edit light cycle" : "New light cycle"}</div>
-            <div class="dlg-sub ${this._save}" role="status">${this._saveText()}</div>
+            <div class="dlg-sub" role="status">${this._saveText()}</div>
           </div>
         </div>
 
@@ -745,15 +816,8 @@ export class LightCyclesCard extends LitElement {
 
         ${picked ? this._renderSettings(d, c) : nothing}
 
-        <div class="actions">
-          ${c.id
-            ? html`<button class="danger" @click=${() => this._delete()}>${this._confirm ? "Tap again to delete" : "Delete"}</button>
-                <span class="grow"></span><button class="primary" @click=${() => this._close()}>Done</button>`
-            : html`<button class="outline" @click=${() => this._close()}>Cancel</button>
-                <span class="grow"></span>
-                <button class="primary" ?disabled=${this._save === "saving"} @click=${() => this._add()}>Add cycle</button>`}
-        </div>
       </div>
+      ${this._renderActions()}
     </dialog>`;
   }
 
@@ -864,6 +928,18 @@ export class LightCyclesCard extends LitElement {
     const y = (v: number) => 100 - (v / top) * 100;
     const sel = Math.min(this._sel, g.points.length - 1);
     const p = g.points[sel];
+    const old = this._savedGroup;
+    const was = this._saved;
+    const before = old && samples(old.points, d.sun);
+    // the saved line, dotted, for as long as it differs
+    const ghost = (key: "v" | "k") => {
+      if (!was || !before) return nothing;
+      const top0 = was.unit === c.unit ? top : this._savedTop;
+      const line0 = key === "v" ? path(before, "v", (v) => 100 - (v / top0) * 100, was.fade) : path(before, "k", kelvinY, was.fade);
+      const line = key === "v" ? path(s, "v", y, c.fade) : path(s, "k", kelvinY, c.fade);
+      return line0 === line || (key === "k" && !was.use_color) ? nothing : html`<div class="ghost">${this._line(line0, "currentColor", 2)}</div>`;
+    };
+    const original = this._original(p);
     const handles = (key: "v" | "k") =>
       g.points.map((q, i) => {
         const value = key === "v" ? this._show(q.v, c.unit) : `${q.k} K`;
@@ -875,7 +951,7 @@ export class LightCyclesCard extends LitElement {
           @pointermove=${(e: PointerEvent) => this._move(e)}
           @pointerup=${() => (this._drag = undefined)}
           @pointercancel=${() => (this._drag = undefined)}
-          @focus=${() => (this._sel = i)}
+          @focus=${() => { if (!this._drag) this._sel = i; }}
           @keydown=${(e: KeyboardEvent) => this._key(e, i, key)}
         ><span></span></button>`;
       });
@@ -891,7 +967,7 @@ export class LightCyclesCard extends LitElement {
       </div>
       <div class="plot v ${this._lock ? "locked" : ""}">
         <div class="bg" style="background:${sky(d.sun, this._dark)}"></div>
-        ${this._ticksV(top, c.unit)} ${this._line(path(s, "v", y, c.fade), color, 3)}
+        ${this._ticksV(top, c.unit)} ${ghost("v")} ${this._line(path(s, "v", y, c.fade), color, 3)}
         ${this._lock ? nothing : html`<button class="add-here" tabindex="-1" aria-hidden="true"
           @click=${(e: MouseEvent) => {
             const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -907,13 +983,18 @@ export class LightCyclesCard extends LitElement {
       ${c.use_color
         ? html`<div class="plot k ${this._lock ? "locked" : ""}">
               <div class="bg" style="background:${kelvinSky(this._dark)}"></div>
-              ${this._ticksK()} ${this._line(path(s, "k", kelvinY, c.fade), color, 3)} ${handles("k")}
+              ${this._ticksK()} ${ghost("k")} ${this._line(path(s, "k", kelvinY, c.fade), color, 3)} ${handles("k")}
             </div>
             ${this._hours()}`
         : nothing}
 
       <div class="panel">
         <div class="line"><span class="grow">Point ${sel + 1} of ${g.points.length}</span>
+          ${original
+            ? html`<button class="link undo" title="Back to ${pointTime(original)}, ${this._show(original.v, c.unit)}${c.use_color ? `, ${original.k} K` : ""}" @click=${() => this._undoPoint(sel)}>
+                <ha-icon icon="mdi:undo"></ha-icon>Undo changes
+              </button>`
+            : nothing}
           <button class="link" ?disabled=${g.points.length < 2} @click=${() => this._remove(sel)}>Remove point</button>
         </div>
         ${this._seg([["time", "Clock time"], ["sunrise", "Sunrise"], ["sunset", "Sunset"]], p.at, (v) => this._setAnchor(sel, v))}
@@ -931,12 +1012,45 @@ export class LightCyclesCard extends LitElement {
       </div>
       <p class="hint">
         ${this._lock ? "Drag a point up or down. To change its time, use − and + under the graphs." : "You can also tap the brightness graph to add a point. Drag a point to move it."}
-        Points that follow the sun are diamonds.
+        Points that follow the sun are diamonds. The dotted line is the curve as it was last saved.
       </p>
       <div class="row-title">Between points</div>
       ${this._seg([["fade", "Fade gradually"], ["hold", "Hold until next point"]], c.fade ? "fade" : "hold", (v) => this._set((x) => (x.fade = v === "fade")))}
     </section>`;
   }
+}
+
+/** A cycle without what is only there for editing. */
+function plain(c: Cycle): Cycle {
+  return {
+    ...clone(c),
+    groups: c.groups.map((g) => ({
+      days: [...g.days],
+      points: g.points.map(({ at, minutes, v, k }) => ({ at, minutes, v, k })),
+    })),
+  };
+}
+
+/** A cycle to edit, whose groups and points know where they come from. */
+function editable(c: Cycle): Cycle {
+  const out = plain(c);
+  out.groups.forEach((g, i) => {
+    g.from = i;
+    g.points.forEach((p, j) => (p.from = j));
+  });
+  return out;
+}
+
+/** A text that is the same for two cycles with the same settings, whatever the order of their keys. */
+function same(c: Cycle): string {
+  const sorted = (x: unknown): unknown =>
+    Array.isArray(x)
+      ? x.map(sorted)
+      : x && typeof x === "object"
+        ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, sorted(v)]))
+        : x;
+  // whether it is on isn't set here
+  return JSON.stringify(sorted({ ...plain(c), enabled: true }));
 }
 
 function readLock(): boolean {
