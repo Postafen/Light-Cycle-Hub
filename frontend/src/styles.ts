@@ -72,6 +72,7 @@ export const styles = css`
   .cycle-main { flex: 1; min-width: 0; border: 0; background: none; text-align: left; padding: 2px 0; }
   .cycle-main div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; margin-top: 3px; }
   .cycle-main .cycle-name { font-size: 14px; font-weight: 500; margin: 0; }
+  .cycle-main .status { white-space: normal; line-height: 1.35; }
   .muted { color: var(--secondary-text-color); }
   .warn { color: var(--lch-warn-text, var(--lch-warn)); }
   .small { min-height: 40px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--lch-outline); background: transparent; font-size: 12px; white-space: nowrap; }

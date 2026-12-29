@@ -298,14 +298,14 @@ export class LightCyclesCard extends LitElement {
     </div>`;
   }
 
-  private _status(d: Snapshot, c: CycleView): { text: string; warn?: boolean } {
+  private _status(d: Snapshot, c: CycleView): { text: string; warn?: boolean; title?: string } {
     if (!c.enabled) return { text: "Off" };
     if (!d.auto) return { text: "Auto lighting is off" };
     if (!c.lights) return { text: "No lights found", warn: true };
     if (c.paused.length) {
       const until = Math.min(...c.paused.map((p) => p.until));
-      const who = c.paused.length === c.lights ? "Changed by hand" : `${c.paused.length === 1 ? c.paused[0].name : `${c.paused.length} lights`} changed by hand`;
-      return { text: `${who}, back at ${this._clock(until)}`, warn: true };
+      const some = c.paused.length < c.lights ? `${c.paused.length} of ${c.lights} paused` : "Paused";
+      return { text: `${some} until ${this._clock(until)}`, warn: true, title: `Changed by hand: ${c.paused.map((p) => p.name).join(", ")}` };
     }
     if (c.shared_with.length) return { text: `Some lights already follow ${c.shared_with.join(" and ")}`, warn: true };
     if (!c.now) return { text: "Nothing planned today" };
@@ -323,7 +323,7 @@ export class LightCyclesCard extends LitElement {
       <button class="cycle-main" aria-label="Edit ${c.name}" @click=${() => this._edit(c)}>
         <div class="cycle-name">${c.name}</div>
         <div class="muted">${c.target_names.join(", ") || "No lights picked"}</div>
-        <div class=${status.warn ? "warn" : ""}>${status.text}</div>
+        <div class="status ${status.warn ? "warn" : ""}" title=${status.title ?? nothing}>${status.text}</div>
       </button>
       ${c.enabled && d.auto && c.paused.length
         ? html`<button class="small" @click=${() => this._ws("resume", { cycle_id: c.id })}>Resume</button>`

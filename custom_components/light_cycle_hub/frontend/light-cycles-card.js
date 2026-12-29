@@ -72,6 +72,7 @@ var q=globalThis,X=q.ShadowRoot&&(q.ShadyCSS===void 0||q.ShadyCSS.nativeShadow)&
   .cycle-main { flex: 1; min-width: 0; border: 0; background: none; text-align: left; padding: 2px 0; }
   .cycle-main div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; margin-top: 3px; }
   .cycle-main .cycle-name { font-size: 14px; font-weight: 500; margin: 0; }
+  .cycle-main .status { white-space: normal; line-height: 1.35; }
   .muted { color: var(--secondary-text-color); }
   .warn { color: var(--lch-warn-text, var(--lch-warn)); }
   .small { min-height: 40px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--lch-outline); background: transparent; font-size: 12px; white-space: nowrap; }
@@ -231,12 +232,12 @@ var q=globalThis,X=q.ShadowRoot&&(q.ShadyCSS===void 0||q.ShadyCSS.nativeShadow)&
         <span>${e==="lumen"?`${Math.round(t*i/1e3)*10} lm`:`${i}%`}</span>
       </div>`)}_ticksK(){return[2e3,8500/2,6500].map(t=>d`<div class="tick" style="top:${A(t)}%"><span>${t} K</span></div>`)}_hours(){return d`<div class="hours">
       ${me.map(t=>d`<span style="left:${t/24*100}%">${String(t).padStart(2,"0")}:00</span>`)}
-    </div>`}_status(t,e){if(!e.enabled)return{text:"Off"};if(!t.auto)return{text:"Auto lighting is off"};if(!e.lights)return{text:"No lights found",warn:!0};if(e.paused.length){let a=Math.min(...e.paused.map(l=>l.until));return{text:`${e.paused.length===e.lights?"Changed by hand":`${e.paused.length===1?e.paused[0].name:`${e.paused.length} lights`} changed by hand`}, back at ${this._clock(a)}`,warn:!0}}if(e.shared_with.length)return{text:`Some lights already follow ${e.shared_with.join(" and ")}`,warn:!0};if(!e.now)return{text:"Nothing planned today"};let i=this._show(e.now.v,e.unit);if(!e.next)return{text:`Now ${i.toLowerCase()}`};let n=this._show(e.next.v,e.unit),o=this._clock(e.next.at);return{text:n===i?`Now ${i.toLowerCase()} until ${o}`:`Now ${i.toLowerCase()}, then ${n.toLowerCase()} at ${o}`}}_renderRow(t,e){let i=this._status(t,e);return d`<div class="cycle ${e.enabled&&t.auto?"":"dim"}">
+    </div>`}_status(t,e){if(!e.enabled)return{text:"Off"};if(!t.auto)return{text:"Auto lighting is off"};if(!e.lights)return{text:"No lights found",warn:!0};if(e.paused.length){let a=Math.min(...e.paused.map(l=>l.until));return{text:`${e.paused.length<e.lights?`${e.paused.length} of ${e.lights} paused`:"Paused"} until ${this._clock(a)}`,warn:!0,title:`Changed by hand: ${e.paused.map(l=>l.name).join(", ")}`}}if(e.shared_with.length)return{text:`Some lights already follow ${e.shared_with.join(" and ")}`,warn:!0};if(!e.now)return{text:"Nothing planned today"};let i=this._show(e.now.v,e.unit);if(!e.next)return{text:`Now ${i.toLowerCase()}`};let n=this._show(e.next.v,e.unit),o=this._clock(e.next.at);return{text:n===i?`Now ${i.toLowerCase()} until ${o}`:`Now ${i.toLowerCase()}, then ${n.toLowerCase()} at ${o}`}}_renderRow(t,e){let i=this._status(t,e);return d`<div class="cycle ${e.enabled&&t.auto?"":"dim"}">
       <span class="dot big" style="background:${this._color(e.id)}"></span>
       <button class="cycle-main" aria-label="Edit ${e.name}" @click=${()=>this._edit(e)}>
         <div class="cycle-name">${e.name}</div>
         <div class="muted">${e.target_names.join(", ")||"No lights picked"}</div>
-        <div class=${i.warn?"warn":""}>${i.text}</div>
+        <div class="status ${i.warn?"warn":""}" title=${i.title??p}>${i.text}</div>
       </button>
       ${e.enabled&&t.auto&&e.paused.length?d`<button class="small" @click=${()=>this._ws("resume",{cycle_id:e.id})}>Resume</button>`:p}
       <ha-switch
