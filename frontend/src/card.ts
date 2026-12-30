@@ -5,7 +5,7 @@ import {
 } from "./curve";
 import { loadHaForm } from "./ha-form";
 import { styles } from "./styles";
-import type { Anchor, Bulb, CardConfig, Cycle, CycleView, Group, Hass, Point, Snapshot } from "./types";
+import type { Anchor, Bulb, CardConfig, Cycle, CycleView, Group, Hass, Pause, Point, Snapshot } from "./types";
 
 const COLORS = {
   dark: ["#ffb74d", "#81d4fa", "#e1a7ec", "#a5d6a7", "#ff8a80", "#80cbc4", "#fff176", "#b0bec5"],
@@ -304,7 +304,8 @@ export class LightCyclesCard extends LitElement {
     if (!c.lights) return { text: "No lights found", warn: true };
     if (c.paused.length) {
       const until = Math.min(...c.paused.map((p) => p.until));
-      const some = c.paused.length < c.lights ? `${c.paused.length} of ${c.lights} paused` : "Paused";
+      const some =
+        c.paused.length === c.lights ? "Paused" : c.paused.length === 1 ? `${c.paused[0].name} paused` : `${c.paused.length} of ${c.lights} paused`;
       return { text: `${some} until ${this._clock(until)}`, warn: true, title: `Changed by hand: ${c.paused.map((p) => p.name).join(", ")}` };
     }
     if (c.shared_with.length) return { text: `Some lights already follow ${c.shared_with.join(" and ")}`, warn: true };
@@ -789,6 +790,8 @@ export class LightCyclesCard extends LitElement {
           </div>
         </div>
 
+        ${this._renderPaused(d, c)}
+
         <label class="field">Name
           <input .value=${c.name} maxlength="100" placeholder="For example: Evening lights"
             @input=${(e: Event) => this._set((x) => (x.name = (e.target as HTMLInputElement).value))} />
@@ -819,6 +822,55 @@ export class LightCyclesCard extends LitElement {
       </div>
       ${this._renderActions()}
     </dialog>`;
+  }
+
+  /** The lights of this cycle that are left alone right now, each with the reason. */
+  private _renderPaused(d: Snapshot, c: Cycle) {
+    const view = d.cycles.find((x) => x.id === c.id);
+    if (!view?.paused.length || !view.enabled || !d.auto) return nothing;
+    return html`<section>
+      <h2>Paused now</h2>
+      <div class="bulbs">
+        ${view.paused.map(
+          (p) => html`<div class="bulb paused">
+            <div class="grow">${p.name}<small class="warn">Until ${this._clock(p.until)}</small><small>${this._why(p)}</small></div>
+            <button class="small" aria-label="Resume ${p.name}" @click=${() => this._ws("resume", { cycle_id: c.id, entity_id: p.entity_id })}>Resume</button>
+          </div>`,
+        )}
+      </div>
+      ${view.paused.some((p) => p.why === "settle" || p.why === "report")
+        ? html`<p class="hint">Does this keep happening when nobody touches the light? Then it doesn't do quite what it's asked, and the numbers above show how.</p>`
+        : nothing}
+    </section>`;
+  }
+
+  private _why(p: Pause): string {
+    const at = this._clock(p.since);
+    const say = (x: Pause["sent"]) => {
+      if (!x) return "something else";
+      if (!x.on) return "off";
+      const parts = [];
+      if (x.brightness != null) parts.push(`${Math.round((x.brightness / 255) * 1000) / 10}%`);
+      if (x.kelvin != null) parts.push(`${x.kelvin} K`);
+      if (x.color) parts.push("a colour");
+      return parts.join(", ") || "on";
+    };
+    switch (p.why) {
+      case "person":
+        return `Changed in Home Assistant at ${at}.`;
+      case "automation":
+        return `Changed by an automation or script at ${at}.`;
+      case "other":
+        return `Changed by Apple Home or another integration at ${at}.`;
+      case "settle":
+        return `At ${at} the cycle asked for ${say(p.sent)}, but the light ended up at ${say(p.got)}.`;
+      case "report":
+        return `At ${at} the light reported ${say(p.got)}. The cycle had set it to ${say(p.sent)}.`;
+      case "away":
+        return `Changed while Home Assistant was off: from ${say(p.sent)} to ${say(p.got)}.`;
+      default:
+        return `Changed at ${at}.`;
+    }
   }
 
   private _renderSettings(d: Snapshot, c: Cycle) {

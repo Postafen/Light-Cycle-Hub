@@ -123,6 +123,8 @@ export const styles = css`
   .bulb + .bulb { border-top: 1px solid var(--lch-grid); }
   .bulb small { display: block; font-size: 12px; color: var(--secondary-text-color); margin-top: 2px; }
   .bulb small.warn { color: var(--lch-warn-text, var(--lch-warn)); }
+  .bulb.paused { padding: 10px 0; min-height: 0; }
+  .bulb.paused small { line-height: 1.4; }
   .bulb input { width: 86px; padding: 0 8px; font-size: 13px; }
   .switch-row { display: flex; align-items: center; gap: 12px; min-height: 44px; font-size: 14px; cursor: pointer; }
   .switch-row small { display: block; font-size: 12px; color: var(--secondary-text-color); margin-top: 2px; line-height: 1.4; }

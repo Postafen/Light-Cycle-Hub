@@ -519,14 +519,14 @@ class Hub:
             first = entity_id not in self._seen
             self._seen.add(entity_id)
             if first and self._changed_while_away(entity_id, report):
-                self._pause(cycle, entity_id, "changed while Home Assistant was off")
+                self._pause(cycle, entity_id, "away", report)
                 return
             tracker = self._trackers[entity_id] = LightTracker()
         if tracker.busy(now):
             return
 
         if tracker.check(report, now) is Verdict.HAND:
-            self._by_hand(cycle, entity_id, report, "it isn't as the cycle left it")
+            self._by_hand(cycle, entity_id, report, "report")
             return
 
         sent = tracker.sent
@@ -644,7 +644,7 @@ class Hub:
                 return
             verdict = tracker.settle(report, dt_util.utcnow().timestamp())
             if verdict is Verdict.HAND:
-                self._by_hand(cycle, entity_id, report, "it ended up somewhere else")
+                self._by_hand(cycle, entity_id, report, "settle")
             else:
                 self._apply(entity_id)
 
@@ -670,6 +670,12 @@ class Hub:
             lights = list(self._owner)
         else:
             lights = [e for e in self.expand(data) if e in self._owner]
+        if event.context.parent_id:
+            source = "automation"
+        elif event.context.user_id:
+            source = "person"
+        else:
+            source = "other"  # HomeKit Bridge and other integrations don't say who
         details = set(data) - {"entity_id", "area_id", "device_id", "floor_id", "label_id", "transition"}
         for entity_id in lights:
             cycle = self._owner_of(entity_id)
@@ -691,7 +697,7 @@ class Hub:
                     continue
             if service == SERVICE_TOGGLE and not cycle["turn_on"] and not details:
                 continue
-            self._pause(cycle, entity_id, f"light.{service} was called")
+            self._pause(cycle, entity_id, source)
 
     @callback
     def _on_state(self, event: Event[EventStateChangedData]) -> None:
@@ -731,15 +737,15 @@ class Hub:
 
         if entity_id in self.pauses:
             if not same(old, new, cycle["use_color"]):
-                self._pause(cycle, entity_id, "changed again")
+                self._pause(cycle, entity_id, "again", new)
             return
         tracker = self._trackers.get(entity_id)
         if tracker is None:
             if not same(old, new, cycle["use_color"]):
-                self._pause(cycle, entity_id, "changed before the cycle had it")
+                self._pause(cycle, entity_id, "early", new)
             return
         if tracker.judge(new, dt_util.utcnow().timestamp()) is Verdict.HAND:
-            self._by_hand(cycle, entity_id, new, "the light reported a change")
+            self._by_hand(cycle, entity_id, new, "report")
 
     @callback
     def _by_hand(self, cycle: dict[str, Any], entity_id: str, report: Report, why: str) -> None:
@@ -747,19 +753,42 @@ class Hub:
             self._last.pop(entity_id, None)
             self._reset(entity_id)
             return
-        self._pause(cycle, entity_id, why)
+        self._pause(cycle, entity_id, why, report)
 
     @callback
-    def _pause(self, cycle: dict[str, Any], entity_id: str, why: str) -> None:
+    def _pause(
+        self, cycle: dict[str, Any], entity_id: str, why: str, got: Report | None = None
+    ) -> None:
+        """Leave a light alone for a while, and keep why, so the card can tell."""
         now = dt_util.utcnow()
         until = self._pause_until(cycle, now)
-        self.pauses[entity_id] = {"until": until, "since": now.timestamp()}
+        pause = {"until": until, "since": now.timestamp(), "why": why}
+        if why == "again":
+            # what started it says more than what came after
+            pause = {**self.pauses[entity_id], "until": until, "since": now.timestamp()}
+        elif why in ("report", "settle", "away"):
+            tracker = self._trackers.get(entity_id)
+            if tracker and tracker.sent:
+                sent = tracker.sent
+                pause["sent"] = {
+                    "on": sent.on, "brightness": sent.brightness, "kelvin": sent.kelvin
+                }
+            elif entity_id in self._last:
+                pause["sent"] = dict(self._last[entity_id])
+            if got is not None:
+                pause["got"] = {
+                    "on": got.on,
+                    "brightness": got.brightness,
+                    "kelvin": got.kelvin,
+                    "color": got.on and got.kelvin is None and got.xy is not None,
+                }
+        self.pauses[entity_id] = pause
         self._last.pop(entity_id, None)
         self._reset(entity_id)
         if unsub := self._queued.pop(entity_id, None):
             unsub()
         _LOGGER.debug(
-            "Leaving %s alone until %s: %s", entity_id, dt_util.utc_from_timestamp(until), why
+            "Leaving %s alone until %s: %s", entity_id, dt_util.utc_from_timestamp(until), pause
         )
         self._save()
         self._notify()
@@ -810,7 +839,7 @@ class Hub:
             {
                 "entity_id": e,
                 "name": s.name if (s := self.hass.states.get(e)) else e,
-                "until": self.pauses[e]["until"],
+                **self.pauses[e],
             }
             for e in lights
             if e in self.pauses and self._owner.get(e) == cycle["id"]

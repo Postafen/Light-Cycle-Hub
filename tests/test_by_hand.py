@@ -244,6 +244,44 @@ async def test_timer_between_the_change_and_the_news_of_it(world):
     assert world.paused() and not light.is_on
 
 
+async def test_tells_why_a_light_is_paused(world, hass_admin_user):
+    light = await running(world)
+
+    def why():
+        return world.hub.snapshot()["cycles"][0]["paused"][0]
+
+    await world.call("turn_off")
+    assert why()["why"] == "other"
+    for context, expected in ((Context(user_id=hass_admin_user.id), "person"), (Context(parent_id="run"), "automation")):
+        await world.hass.services.async_call(
+            "light", "turn_on", {"entity_id": "light.bulb", "brightness": 9}, blocking=True, context=context
+        )
+        assert why()["why"] == expected
+    await world.hub.async_resume()
+    await world.pass_time(60)
+    light.from_outside(brightness=200)
+    await world.pass_time(5)
+    assert why()["why"] == "report" and why()["got"]["brightness"] == 200
+    assert why()["sent"]["brightness"] == pytest.approx(85, abs=4)
+    light.from_outside(brightness=210)
+    await world.pass_time(5)
+    assert why()["why"] == "report"
+
+
+async def test_a_light_that_never_does_what_it_is_asked(world):
+    """It answers every command with a brightness of its own. The card shows both numbers."""
+
+    class Stubborn(FakeLight):
+        async def async_turn_on(self, **kwargs) -> None:
+            await super().async_turn_on(**{**kwargs, "brightness": 254})
+
+    await world.add(Stubborn())
+    await world.start(cycle(point("08:00", 40)))
+    await world.pass_time(30)
+    paused = world.hub.snapshot()["cycles"][0]["paused"][0]
+    assert paused["sent"]["brightness"] == 102 and paused["got"]["brightness"] == 254
+
+
 # ---------------------------------------------------------------- when it takes over again
 
 

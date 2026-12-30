@@ -48,6 +48,24 @@ export interface Cycle {
   groups: Group[];
 }
 
+interface LightState {
+  on: boolean;
+  brightness: number | null; // of 255
+  kelvin: number | null;
+  color?: boolean;
+}
+
+/** A light that is left alone, and why. */
+export interface Pause {
+  entity_id: string;
+  name: string;
+  until: number;
+  since: number;
+  why?: "person" | "automation" | "other" | "report" | "settle" | "away" | "early";
+  sent?: LightState;
+  got?: LightState;
+}
+
 /** A cycle as the hub shows it, with where it is now. */
 export interface CycleView extends Cycle {
   lights: number;
@@ -56,7 +74,7 @@ export interface CycleView extends Cycle {
   curve: { t: number; v: number; k: number }[];
   now: { v: number; k: number } | null;
   next: { at: number; v: number; k: number } | null;
-  paused: { entity_id: string; name: string; until: number }[];
+  paused: Pause[];
   shared_with: string[];
   top: number;
 }

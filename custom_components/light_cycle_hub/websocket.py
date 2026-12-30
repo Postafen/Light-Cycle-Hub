@@ -119,11 +119,15 @@ async def ws_auto(hub: Hub, msg: dict[str, Any]) -> Any:
 
 
 @websocket_api.websocket_command(
-    {vol.Required("type"): f"{DOMAIN}/resume", vol.Required("cycle_id"): str}
+    {
+        vol.Required("type"): f"{DOMAIN}/resume",
+        vol.Required("cycle_id"): str,
+        vol.Optional("entity_id"): str,
+    }
 )
 @_with_hub
 async def ws_resume(hub: Hub, msg: dict[str, Any]) -> Any:
-    await hub.async_resume(msg["cycle_id"])
+    await hub.async_resume(msg["cycle_id"], [msg["entity_id"]] if "entity_id" in msg else None)
 
 
 @websocket_api.websocket_command(

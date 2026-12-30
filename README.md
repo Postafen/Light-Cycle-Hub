@@ -59,6 +59,8 @@ When somebody changes a light, its cycle leaves that light alone. The other ligh
 
 **Resume** in the card, or the action `light_cycle_hub.resume`, gives lights back at once.
 
+The card names a light that is paused. Open the cycle to see every paused light, what paused it, and to resume just that one.
+
 How it knows that a change was yours:
 
 - A call for a light from anything in Home Assistant, HomeKit Bridge included, pauses its cycle before the light has even changed.
