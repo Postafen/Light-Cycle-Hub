@@ -838,8 +838,8 @@ export class LightCyclesCard extends LitElement {
           </div>`,
         )}
       </div>
-      ${view.paused.some((p) => p.why === "settle" || p.why === "report")
-        ? html`<p class="hint">Does this keep happening when nobody touches the light? Then it doesn't do quite what it's asked, and the numbers above show how.</p>`
+      ${view.paused.some((p) => p.odd)
+        ? html`<p class="hint">Didn't anyone touch it? Press Resume. If the light does the same again, that's just how it works, and the cycle gets used to it.</p>`
         : nothing}
     </section>`;
   }

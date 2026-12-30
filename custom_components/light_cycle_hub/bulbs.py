@@ -44,6 +44,10 @@ def _key(text: str) -> str:
     return re.sub(r"[^a-z0-9]", "", text.lower())
 
 
+def is_ikea(manufacturer: str | None, *texts: str | None) -> bool:
+    return bool(IKEA.search(" ".join(t for t in (manufacturer, *texts) if t)))
+
+
 def find(bulbs: dict[str, Bulb], manufacturer: str | None, *texts: str | None) -> Bulb | None:
     """The bulb for a device, from its model ID, model and name."""
     given = [t for t in texts if t]
@@ -54,7 +58,7 @@ def find(bulbs: dict[str, Bulb], manufacturer: str | None, *texts: str | None) -
         for hue_id in HUE_ID.findall(text):
             if bulb := bulbs.get(_key(hue_id)):
                 return bulb
-    if IKEA.search(" ".join([manufacturer or "", *given])):
+    if is_ikea(manufacturer, *given):
         for text in given:
             if m := LUMEN_IN_NAME.search(text):
                 lumen = float(m[1])

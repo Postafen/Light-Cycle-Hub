@@ -64,6 +64,7 @@ export interface Pause {
   why?: "person" | "automation" | "other" | "report" | "settle" | "away" | "early";
   sent?: LightState;
   got?: LightState;
+  odd?: boolean; // it may be the light itself; the hub learns that when it happens again
 }
 
 /** A cycle as the hub shows it, with where it is now. */

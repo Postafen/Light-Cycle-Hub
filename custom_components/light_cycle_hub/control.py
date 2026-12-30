@@ -108,7 +108,11 @@ def same(a: Report, b: Report, color: bool) -> bool:
 class LightTracker:
     """What was sent to one light, and what its reports mean."""
 
-    def __init__(self) -> None:
+    def __init__(self, odd: float = 0.0) -> None:
+        # for a light known to end up somewhere else than asked: how many seconds after a
+        # command it may still do that
+        self.odd = odd
+        self.commands = 0
         self.sent: Want | None = None
         self.sent_at = 0.0
         self.retries = 0
@@ -143,6 +147,7 @@ class LightTracker:
         self._before = before
         self._changed = False
         self._open = True
+        self.commands += 1
         self._recent.append((now, want))
 
     def judge(self, report: Report, now: float) -> Verdict:
@@ -154,7 +159,7 @@ class LightTracker:
             self._accepted = report
             return Verdict.OURS
         if self._open and now < self._until:
-            if self._on_the_way(report):
+            if self._on_the_way(report) or self._just_odd(report, now):
                 self._changed = True
                 return Verdict.WAIT
             return Verdict.HAND
@@ -166,7 +171,25 @@ class LightTracker:
             for at, want in self._recent
         ):
             return Verdict.OURS
+        if self._just_odd(report, now):
+            self._accepted = report
+            return Verdict.OURS
         return Verdict.HAND
+
+    def _just_odd(self, report: Report, now: float) -> bool:
+        """This light's own idea of what it was asked. On instead of off is never that."""
+        return (
+            self.sent is not None
+            and report.on == self.sent.on
+            and now - self.sent_at <= self.odd
+        )
+
+    def learn(self, odd: float, report: Report) -> None:
+        """The light does this by itself: take it as its answer."""
+        self.odd = odd
+        self._open = False
+        self.retries = 0
+        self._accepted = report
 
     def check(self, report: Report, now: float) -> Verdict:
         """Judge the light as it is at this instant, right before sending it something.
@@ -189,6 +212,10 @@ class LightTracker:
             self._accepted = report
             return Verdict.OURS
         if self._changed:
+            if self.odd and report.on == self.sent.on:
+                self.retries = 0
+                self._accepted = report
+                return Verdict.OURS
             # it answered, and then went somewhere else
             return Verdict.HAND
         self.retries += 1

@@ -5,8 +5,10 @@ from unittest.mock import patch
 
 from homeassistant.components.light import ColorMode
 from homeassistant.core import Context, CoreState
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
 import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from .conftest import DOMAIN, FakeLight, cycle, point
 
@@ -268,18 +270,113 @@ async def test_tells_why_a_light_is_paused(world, hass_admin_user):
     assert why()["why"] == "report"
 
 
-async def test_a_light_that_never_does_what_it_is_asked(world):
-    """It answers every command with a brightness of its own. The card shows both numbers."""
+class Stubborn(FakeLight):
+    """Answers every command with a brightness, or a white, of its own."""
 
-    class Stubborn(FakeLight):
-        async def async_turn_on(self, **kwargs) -> None:
-            await super().async_turn_on(**{**kwargs, "brightness": 254})
+    own: dict = {"brightness": 200}
 
-    await world.add(Stubborn())
-    await world.start(cycle(point("08:00", 40)))
+    async def async_turn_on(self, **kwargs) -> None:
+        await super().async_turn_on(**{**kwargs, **self.own})
+
+
+@pytest.mark.parametrize("own", [{"brightness": 200}, {"color_temp_kelvin": 2300}])
+async def test_a_light_that_never_does_what_it_is_asked(world, own):
+    light = Stubborn()
+    light.own = own
+    await world.add(light)
+    await world.start(cycle(point("08:00", 40, 4000), point("20:00", 60, 4000)))
     await world.pass_time(30)
     paused = world.hub.snapshot()["cycles"][0]["paused"][0]
-    assert paused["sent"]["brightness"] == 102 and paused["got"]["brightness"] == 254
+    assert paused["odd"] and paused["sent"]["kelvin"] == 4000
+    await world.hub.async_resume()
+    await world.pass_time(3600, 10)
+    assert not world.paused() and len(light.calls) > 3
+    # it is remembered, also after a restart
+    await world.hass.config_entries.async_reload(world.entry.entry_id)
+    world.hub = world.entry.runtime_data
+    await world.pass_time(600, 10)
+    assert not world.paused()
+    # and a real change still counts
+    calls = len(light.calls)
+    await world.call("turn_on", brightness=20)
+    assert world.paused()
+    await world.hub.async_resume()
+    await world.pass_time(60)
+    light.from_outside(is_on=False)
+    await world.pass_time(120)
+    assert world.paused() and not light.is_on and len(light.calls) > calls
+
+
+async def test_ikea_bulb_that_does_one_fade_at_a_time(world):
+    """Asked to fade brightness and colour together, it leaves the colour as it was."""
+
+    class Tradfri(FakeLight):
+        _attr_unique_id = "tradfri"
+
+        async def async_turn_on(self, **kwargs) -> None:
+            if kwargs.get("transition") and "brightness" in kwargs:
+                kwargs.pop("color_temp_kelvin", None)
+            await super().async_turn_on(**kwargs)
+
+    light = Tradfri(on=True)
+    await world.add(light)
+    zha = MockConfigEntry(domain="zha")
+    zha.add_to_hass(world.hass)
+    device = dr.async_get(world.hass).async_get_or_create(
+        config_entry_id=zha.entry_id,
+        identifiers={("zha", "bulb")},
+        manufacturer="IKEA of Sweden",
+        model="TRADFRI bulb E27 WS globe 1055lm",
+    )
+    registry = er.async_get(world.hass)
+    entry = registry.async_get_or_create("light", "test", "tradfri", suggested_object_id="bulb")
+    assert (entity_id := registry.async_get("light.bulb")) or entry
+    registry.async_update_entity("light.bulb" if entity_id else entry.entity_id, device_id=device.id)
+    await world.start(cycle(*FADING))
+    await world.pass_time(3 * 3600, 10)
+    assert not world.paused()
+    assert light.color_temp_kelvin == pytest.approx(3830, abs=80)
+    assert all(c["transition"] == 0 for c in light.calls)
+    assert world.hub.bulb("light.bulb", {}).max_lm == 1055
+
+
+async def test_a_light_that_corrects_itself_later(world):
+    """It takes the command, and half a minute later reports what it really made of it."""
+    light = FakeLight()
+    await world.add(light)
+    await world.start(cycle(point("08:00", 40)))
+    await world.pass_time(30)
+    light.from_outside(brightness=60)
+    await world.pass_time(5)
+    assert world.paused()
+    await world.hub.async_resume()
+    await world.pass_time(30)
+    light.from_outside(brightness=60)
+    await world.pass_time(300)
+    assert not world.paused()
+    light.from_outside(brightness=150)
+    await world.pass_time(5)
+    assert world.paused()
+
+
+async def test_not_learned_from_people(world):
+    """Only Resume, and then the same again, makes it the light's doing. Never on or off."""
+    light = FakeLight()
+    await world.add(light)
+    await world.start(cycle(point("08:00", 100), on_manual="after", manual_minutes=10))
+    for _ in range(3):
+        light.right_after_ours(brightness=120)
+        await world.pass_time(60)
+        assert world.paused()
+        await world.pass_time(550, 1)  # the pause ends by itself
+        assert light.brightness == 255
+    for _ in range(3):
+        light.right_after_ours(is_on=False)
+        await world.pass_time(20)
+        assert world.paused()
+        await world.hub.async_resume()
+        await world.hass.async_block_till_done()
+        assert light.is_on
 
 
 # ---------------------------------------------------------------- when it takes over again

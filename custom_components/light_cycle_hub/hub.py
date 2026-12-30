@@ -91,6 +91,8 @@ MAX_RETRIES = 3
 MIN_PAUSE = 15 * 60.0  # a change made just before a point isn't undone by that point
 MORNING = 4  # "until tomorrow" ends at this hour, not in the middle of a late evening
 SAVE_DELAY = 30
+ODD_WITHIN = 60.0  # a light that goes its own way does so soon after a command
+ODD_MARGIN = 3.0
 
 
 class HubError(Exception):
@@ -105,6 +107,9 @@ class Hub:
         self.cycles: list[dict[str, Any]] = []
         self.pauses: dict[str, dict[str, Any]] = {}  # entity_id -> {"until", "since"}
         self._last: dict[str, dict[str, Any]] = {}  # what each light was last sent
+        # lights that end up somewhere else than asked, and how many seconds they take for it
+        self._odd: dict[str, float] = {}
+        self._suspects: set[str] = set()  # resumed after doing that once
         self._bulbs: dict[str, bulb_list.Bulb] = {}
         self._trackers: dict[str, LightTracker] = {}
         self._owner: dict[str, str] = {}  # entity_id -> the cycle that controls it
@@ -134,6 +139,7 @@ class Hub:
                 _LOGGER.error("Skipping a stored light cycle that isn't valid: %s", err)
         self.pauses = data.get("pauses", {})
         self._last = data.get("last", {})
+        self._odd = data.get("odd", {})
         self._unsub.append(self.hass.bus.async_listen(EVENT_CALL_SERVICE, self._on_call))
         self._unsub.append(self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, self._on_stop))
         # wait until the lights are there
@@ -181,6 +187,7 @@ class Hub:
             "cycles": self.cycles,
             "pauses": self.pauses,
             "last": self._last,
+            "odd": self._odd,
         }
 
     @callback
@@ -251,6 +258,11 @@ class Hub:
             lights = {e for e, owner in self._owner.items() if owner == cycle_id}
         if entity_ids is not None:
             lights &= set(entity_ids)
+        for entity_id in lights & set(self.pauses):
+            if self.pauses[entity_id].get("odd"):
+                self._suspects.add(entity_id)
+            else:
+                self._suspects.discard(entity_id)
         self._forget(list(lights))
         self._save()
         self._run()
@@ -363,6 +375,21 @@ class Hub:
             if found:
                 return found
         return bulb_list.UNKNOWN
+
+    def _one_fade_at_a_time(self, entity_id: str) -> bool:
+        """IKEA bulbs do only one of the two when brightness and colour fade together.
+
+        The other one then stays where it was, which looks like a change by hand.
+        """
+        entry = er.async_get(self.hass).async_get(entity_id)
+        device = (
+            dr.async_get(self.hass).async_get(entry.device_id)
+            if entry and entry.device_id
+            else None
+        )
+        return device is not None and bulb_list.is_ikea(
+            device.manufacturer, device.model_id, device.model
+        )
 
     def bulbs_for(self, target: dict[str, Any], own: dict[str, Any]) -> list[dict[str, Any]]:
         out = []
@@ -521,7 +548,7 @@ class Hub:
             if first and self._changed_while_away(entity_id, report):
                 self._pause(cycle, entity_id, "away", report)
                 return
-            tracker = self._trackers[entity_id] = LightTracker()
+            tracker = self._trackers[entity_id] = LightTracker(self._odd.get(entity_id, 0.0))
         if tracker.busy(now):
             return
 
@@ -579,6 +606,8 @@ class Hub:
         last = self._last.get(entity_id)
         if last is None:
             return False
+        if entity_id in self._odd and report.on == last["on"]:
+            return False
         return not matches(report, Want(last["on"], last.get("brightness"), last.get("kelvin")))
 
     def _remember(self, entity_id: str, want: Want) -> None:
@@ -608,6 +637,9 @@ class Hub:
                 data["brightness"] = want.brightness
             if want.kelvin is not None:
                 data["color_temp_kelvin"] = want.kelvin
+            if len(data.keys() & {"transition", "brightness", "color_temp_kelvin"}) == 3:
+                if self._one_fade_at_a_time(entity_id):
+                    data["transition"] = 0  # and not left out: a default fade could apply
         context = Context()
         self._contexts.append(context.id)
         tracker.command(want, report, now, fade)
@@ -643,7 +675,14 @@ class Hub:
                 self._reset(entity_id)
                 return
             verdict = tracker.settle(report, dt_util.utcnow().timestamp())
-            if verdict is Verdict.HAND:
+            stuck = (
+                verdict is Verdict.RETRY
+                and entity_id in self._suspects
+                and tracker.sent is not None
+                and tracker.sent.on == report.on
+            )
+            # stuck: still where it went by itself the last time, so it had nothing to report
+            if verdict is Verdict.HAND or stuck:
                 self._by_hand(cycle, entity_id, report, "settle")
             else:
                 self._apply(entity_id)
@@ -753,11 +792,41 @@ class Hub:
             self._last.pop(entity_id, None)
             self._reset(entity_id)
             return
-        self._pause(cycle, entity_id, why, report)
+        tracker = self._trackers.get(entity_id)
+        now = dt_util.utcnow().timestamp()
+        # on its first command, soon after it, and still on (or off) as asked
+        odd = (
+            tracker is not None
+            and tracker.sent is not None
+            and tracker.commands == 1
+            and tracker.sent.on == report.on
+            and now - tracker.sent_at <= ODD_WITHIN
+        )
+        if odd and entity_id in self._suspects:
+            # somebody gave it back to the cycle, and it did the same again: it's the light
+            self._suspects.discard(entity_id)
+            self._odd[entity_id] = now - tracker.sent_at + ODD_MARGIN
+            tracker.learn(self._odd[entity_id], report)
+            _LOGGER.info(
+                "%s doesn't do exactly what it's asked: sent %s, it became %s. "
+                "Taking that as its answer from now on",
+                entity_id,
+                tracker.sent,
+                report,
+            )
+            self._save()
+            self._notify()
+            return
+        self._pause(cycle, entity_id, why, report, odd)
 
     @callback
     def _pause(
-        self, cycle: dict[str, Any], entity_id: str, why: str, got: Report | None = None
+        self,
+        cycle: dict[str, Any],
+        entity_id: str,
+        why: str,
+        got: Report | None = None,
+        odd: bool = False,
     ) -> None:
         """Leave a light alone for a while, and keep why, so the card can tell."""
         now = dt_util.utcnow()
@@ -782,6 +851,10 @@ class Hub:
                     "kelvin": got.kelvin,
                     "color": got.on and got.kelvin is None and got.xy is not None,
                 }
+        if odd:
+            pause["odd"] = True
+        if why != "again":
+            self._suspects.discard(entity_id)
         self.pauses[entity_id] = pause
         self._last.pop(entity_id, None)
         self._reset(entity_id)

@@ -69,6 +69,10 @@ How it knows that a change was yours:
 - When it isn't clear, the light is left alone.
 - Pauses survive a restart. A light that changed while Home Assistant was off counts as changed by hand.
 
+IKEA bulbs do only one of the two when brightness and colour fade together, so the hub sets them without a fade. The steps are small enough not to notice.
+
+Some other lights don't do exactly what they're asked: they round in their own way, or have a narrower range than they say. That looks like a change by hand. Press **Resume**; if the light does the same again, the hub learns that this is how it works, and stops pausing it for that.
+
 What it can't do:
 
 - A change made with the maker's own app or remote is known only when the light reports it. Lights that are polled may take a while.
